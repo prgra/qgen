@@ -1,6 +1,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"log"
 	"os"
@@ -20,7 +21,15 @@ type Report struct {
 	ErrCode int
 }
 
+// stamper задаёт общий временной маркер для имён файлов выгрузки.
+type stamper interface {
+	SetStamp(string)
+}
+
 func main() {
+	mode := flag.String("mode", "full", "режим выгрузки: full (полная), incremental (изменившиеся), binds (только binds.txt)")
+	flag.Parse()
+
 	var cfg config.Config
 	loader := aconfig.LoaderFor(&cfg, aconfig.Config{
 		SkipFlags: true,
@@ -48,33 +57,71 @@ func main() {
 			os.Exit(2)
 		}
 	}
-	if cfg.OnlyOneDay {
-		dberr := db.Get(&cfg.InitDate, "SELECT date FROM qgenlog ORDER BY id DESC LIMIT 1")
-		if dberr != nil {
-			fmt.Println("get last date", dberr)
+
+	var reports []Report
+	switch *mode {
+	case "full", "incremental":
+		reports = []Report{
+			{&vase.AbonIdent{}, 1},
+			{&vase.EndUsers{}, 7},
+			{&vase.Payments{}, 2},
+			{&vase.IPNets{}, 3},
+			{&vase.ServiceList{}, 5},
+			{&vase.Services{}, 6},
 		}
-		fmt.Println("init date", cfg.InitDate)
+	case "binds":
+		reports = []Report{
+			{&vase.Binds{}, 4},
+		}
+	default:
+		log.Printf("unknown mode %q", *mode)
+		os.Exit(1)
+	}
+
+	// общий временной маркер для всех файлов одного запуска
+	stamp := time.Now().UTC().Format("02012006150405")
+	for _, r := range reports {
+		if s, ok := r.G.(stamper); ok {
+			s.SetStamp(stamp)
+		}
+	}
+
+	// время последнего успешного запуска vase, от него берутся изменения
+	var lastRun time.Time
+	dberr := db.Get(&lastRun, "SELECT date FROM qgenlog WHERE comment LIKE 'vase %' ORDER BY id DESC LIMIT 1")
+	if dberr != nil {
+		fmt.Println("get last date", dberr)
+	}
+	switch *mode {
+	case "incremental":
+		if !lastRun.IsZero() {
+			cfg.InitDate = lastRun
+		} else {
+			// нет истории запусков - берём последний час
+			cfg.InitDate = time.Now().Add(-time.Hour)
+		}
+		cfg.PaySince = cfg.InitDate
+	case "full":
+		// объектные отчёты выгружаются с cfg.InitDate (по умолчанию 2000-01-01),
+		// платежи - потоковый отчёт, только новые события с прошлого запуска
+		cfg.PaySince = lastRun
 	}
 
 	t := time.Now()
-	var reports = []Report{
-		{&vase.AbonIdent{}, 1},
-		{&vase.EndUsers{}, 7},
-		{&vase.Payments{}, 2},
-		{&vase.IPNets{}, 3},
-		{&vase.ServiceList{}, 5},
-		{&vase.Services{}, 6},
-		// бинд-файл нужен, только если абоненты авторизуются не через RADIUS
-		// {&vase.Binds{}, 4},
-	}
 	for _, r := range reports {
-		err = gen.WriteToFile(r.G, cfg, db)
+		var localPath string
+		localPath, err = gen.WriteToFile(r.G, cfg, db)
+		if err != nil {
+			log.Printf("report %s :%v\n", r.G.GetRemoteDir()+r.G.GetFileName(), err)
+			os.Exit(r.ErrCode)
+		}
+		err = gen.UploadFileToFTP(localPath, r.G.GetRemoteDir(), cfg)
 		if err != nil {
 			log.Printf("report %s :%v\n", r.G.GetRemoteDir()+r.G.GetFileName(), err)
 			os.Exit(r.ErrCode)
 		}
 	}
-	_, err = db.Exec("INSERT INTO qgenlog (date, comment) values(?,?)", t, "OK")
+	_, err = db.Exec("INSERT INTO qgenlog (date, comment) values(?,?)", t, "vase "+*mode)
 	if err != nil {
 		fmt.Println("can't insert into log", err)
 	}

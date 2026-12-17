@@ -15,7 +15,10 @@ import (
 	"github.com/prgra/qgen/gen"
 )
 
-type AbonIdent struct{}
+type AbonIdent struct{ base }
+
+// remoteDir каталог выгрузки абонентских данных на FTP по документации VAS Experts.
+const remoteDir = "ISP/abonents"
 
 type AbonIdentRow struct {
 	// Стандарт связи абонента по справочнику (GSM/CDMA/ТФОП/ШПД и т.д.).
@@ -237,10 +240,7 @@ type AbonIdentRow struct {
 
 func (a *AbonIdent) Render(db *sqlx.DB, cfg config.Config) (r []string, err error) { //
 	var abons []AbonIdentRow //
-	dta := cfg.InitDate.Format("2006-01-02")
-	if cfg.OnlyOneDay {
-		dta = time.Now().Format("2006-01-02")
-	}
+	dta := objectSince(cfg)
 	fmt.Println(dta)
 	err = db.Select(&abons, `select
 u.uid,
@@ -285,9 +285,10 @@ LEFT JOIN streets s ON s.id=b.street_id
 LEFT JOIN districts d ON d.id=s.district_id
 LEFT JOIN bills bi ON u.bill_id=bi.id
 LEFT JOIN companies c ON c.id=u.company_id
-LEFT JOIN dhcphosts_hosts dh ON dh.uid=u.uid
-JOIN tarif_plans tp ON tp.id=dv.tp_id
-WHERE aa2.datetime >= ?`, dta)
+LEFT JOIN dhcphosts_hosts dh ON dh.id = (select id from dhcphosts_hosts
+	where uid=u.uid order by id desc limit 1)
+WHERE aa2.datetime >= ?
+AND EXISTS (select 1 from tarif_plans tp where tp.id=dv.tp_id)`, dta)
 	if err != nil {
 		return nil, err
 	}
@@ -404,7 +405,7 @@ func (a *AbonIdentRow) clearAddr(prefix string) {
 
 func (a *AbonIdent) GetFileName() string {
 	// subscribers_v3_DDmmYYYYHHMMSS.txt по документации VAS Experts
-	return fmt.Sprintf("subscribers_v3_%s.txt", time.Now().Format("02012006150405"))
+	return fmt.Sprintf("subscribers_v3_%s.txt", a.fileStamp())
 }
 
 var passportNumberRe = regexp.MustCompile(`\D+`)
@@ -604,5 +605,5 @@ func MakeIP(ip string) (hip string) {
 }
 
 func (a *AbonIdent) GetRemoteDir() string {
-	return ""
+	return remoteDir
 }

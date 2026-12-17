@@ -18,7 +18,7 @@ const (
 )
 
 // ServiceList выгрузка номенклатуры услуг оператора service_list_v1 (объектная).
-type ServiceList struct{}
+type ServiceList struct{ base }
 
 type ServiceListRow struct {
 	// ID услуги, целое число от 1 до 4294967295.
@@ -51,15 +51,15 @@ func (a *ServiceList) Render(db *sqlx.DB, cfg config.Config) (r []string, err er
 }
 
 func (a *ServiceList) GetFileName() string {
-	return fmt.Sprintf("service_list_v1_%s.txt", time.Now().UTC().Format("02012006150405"))
+	return fmt.Sprintf("service_list_v1_%s.txt", a.fileStamp())
 }
 
 func (a *ServiceList) GetRemoteDir() string {
-	return ""
+	return remoteDir
 }
 
 // Services выгрузка услуг, выданных абонентам, services_v1 (объектная).
-type Services struct{}
+type Services struct{ base }
 
 type ServiceRow struct {
 	// ID услуги из номенклатуры service_list.
@@ -90,10 +90,7 @@ type ServiceRow struct {
 
 func (a *Services) Render(db *sqlx.DB, cfg config.Config) (r []string, err error) {
 	var rows []ServiceRow
-	dta := cfg.InitDate.Format("2006-01-02")
-	if cfg.OnlyOneDay {
-		dta = time.Now().Format("2006-01-02")
-	}
+	dta := objectSince(cfg)
 	// тот же набор абонентов, что и в subscribers
 	err = db.Select(&rows, `select
 u.uid,
@@ -109,8 +106,8 @@ LEFT JOIN admin_actions aa1 on aa1.id = (select id from admin_actions
 LEFT JOIN admin_actions aa2 on aa2.id = (select id from admin_actions
 	where uid=u.uid order by id desc limit 1)
 LEFT JOIN users_pi pi ON pi.uid=u.uid
-JOIN tarif_plans tp ON tp.id=dv.tp_id
-WHERE aa2.datetime >= ?`, dta)
+WHERE aa2.datetime >= ?
+AND EXISTS (select 1 from tarif_plans tp where tp.id=dv.tp_id)`, dta)
 	if err != nil {
 		return nil, err
 	}
@@ -123,7 +120,6 @@ WHERE aa2.datetime >= ?`, dta)
 
 func (s *ServiceRow) Calc() {
 	s.ServiceID = inetServiceID
-	s.Parameter = inetServiceDescr
 	switch {
 	case s.ContractDate.Valid && !s.ContractDate.Time.IsZero():
 		s.BeginTime = s.ContractDate.Time
@@ -137,9 +133,9 @@ func (s *ServiceRow) Calc() {
 }
 
 func (a *Services) GetFileName() string {
-	return fmt.Sprintf("services_v1_%s.txt", time.Now().UTC().Format("02012006150405"))
+	return fmt.Sprintf("services_v1_%s.txt", a.fileStamp())
 }
 
 func (a *Services) GetRemoteDir() string {
-	return ""
+	return remoteDir
 }

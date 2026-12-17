@@ -49,7 +49,6 @@ func MarshalCSVNoHeader(a interface{}, delim, sdelim string) []string {
 func makeRow(r interface{}, delim, sdelim, idelim string) string {
 	// st := reflect.TypeOf(r)
 	var fields []string
-	re := strings.NewReplacer(";", " ", "\n", " ", "\r", "", "\"", "'")
 	v := reflect.ValueOf(r)
 	st := reflect.TypeOf(r)
 	for i := 0; i < v.NumField(); i++ {
@@ -64,9 +63,9 @@ func makeRow(r interface{}, delim, sdelim, idelim string) string {
 			case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 				fields = append(fields, fmt.Sprintf("%s%d%s", idelim, v, idelim))
 			case string:
-				fields = append(fields, sdelim+re.Replace(v)+sdelim)
+				fields = append(fields, sdelim+escapeField(v, sdelim)+sdelim)
 			case sql.NullString:
-				fields = append(fields, sdelim+re.Replace(v.String)+sdelim)
+				fields = append(fields, sdelim+escapeField(v.String, sdelim)+sdelim)
 			case float32, float64:
 				fields = append(fields, idelim+strings.Replace(fmt.Sprintf("%.2f", v), ".", ",", 1)+idelim)
 			case sql.NullInt32:
@@ -80,7 +79,7 @@ func makeRow(r interface{}, delim, sdelim, idelim string) string {
 					fields = append(fields, idelim+idelim)
 					continue
 				}
-				fields = append(fields, fmt.Sprint(v.Int64))
+				fields = append(fields, fmt.Sprintf("%s%d%s", idelim, v.Int64, idelim))
 			case sql.NullFloat64:
 				if !v.Valid {
 					fields = append(fields, idelim+idelim)
@@ -106,10 +105,24 @@ func makeRow(r interface{}, delim, sdelim, idelim string) string {
 					fields = append(fields, sdelim+"нет"+sdelim)
 				}
 			default:
-				fields = append(fields, fmt.Sprintf("%s%v%s", sdelim, v, sdelim))
+				fields = append(fields, fmt.Sprintf("%s%v%s", idelim, v, idelim))
 			}
 		}
 	}
 
 	return strings.Join(fields, delim)
+}
+
+// escapeField готовит значение поля к выводу. При квотировании кавычками
+// (sdelim == `"`) двойные кавычки удваиваются, как требует спецификация;
+// переводы строк заменяются пробелами, разделитель колонок - пробелом.
+func escapeField(s, sdelim string) string {
+	s = strings.ReplaceAll(s, "\r", "")
+	s = strings.ReplaceAll(s, "\n", " ")
+	s = strings.ReplaceAll(s, ";", " ")
+	if sdelim == `"` {
+		return strings.ReplaceAll(s, `"`, `""`)
+	}
+	// для старых выгрузок без квотирования сохраняем прежнее поведение
+	return strings.ReplaceAll(s, `"`, "'")
 }

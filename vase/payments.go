@@ -13,7 +13,7 @@ import (
 )
 
 // Payments выгрузка платежей неопределённого вида payments_v2 (потоковая).
-type Payments struct{}
+type Payments struct{ base }
 
 type PaymentRow struct {
 	// ID абонента, соответствует полю id выгрузки subscribers.
@@ -39,10 +39,7 @@ type PaymentRow struct {
 
 func (a *Payments) Render(db *sqlx.DB, cfg config.Config) (r []string, err error) {
 	var pays []PaymentRow
-	dta := cfg.InitDate.Format("2006-01-02")
-	if cfg.OnlyOneDay {
-		dta = time.Now().Format("2006-01-02")
-	}
+	dta := paymentsSince(cfg)
 	methods := loadPayMethods(cfg)
 	err = db.Select(&pays, `SELECT p.id, p.uid, p.date, p.sum, p.method, COALESCE(p.dsc, '') as dsc
 		FROM payments p
@@ -94,9 +91,9 @@ func (p *PaymentRow) Calc(methods map[int]string) {
 }
 
 func (a *Payments) GetFileName() string {
-	return fmt.Sprintf("payments_v2_%s.txt", time.Now().UTC().Format("02012006150405"))
+	return fmt.Sprintf("payments_v2_%s.txt", a.fileStamp())
 }
 
 func (a *Payments) GetRemoteDir() string {
-	return ""
+	return remoteDir
 }

@@ -27,9 +27,9 @@ func TestServiceRow(t *testing.T) {
 		want string
 	}{
 		{name: "активный", row: ServiceRow{ID: "301", ContractDate: begin, LastAction: end},
-			want: `"1";"301";"";"";"";"Высокоскоростной доступ в интернет";"01.01.2017T00:00:00";"";""`},
+			want: `"1";"301";"";"";"";"";"01.01.2017T00:00:00";"";""`},
 		{name: "отключен", row: ServiceRow{ID: "302", Status: 1, ContractDate: begin, LastAction: end},
-			want: `"1";"302";"";"";"";"Высокоскоростной доступ в интернет";"01.01.2017T00:00:00";"04.03.2019T05:06:07";""`},
+			want: `"1";"302";"";"";"";"";"01.01.2017T00:00:00";"04.03.2019T05:06:07";""`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

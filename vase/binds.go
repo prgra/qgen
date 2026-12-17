@@ -11,7 +11,7 @@ import (
 // Binds бинд-файл соотношения логинов и IP адресов абонентов binds.txt.
 // Нужен, только если абоненты авторизуются НЕ через RADIUS/DIAMETER/TACACS+,
 // выгружать не реже раза в 15 минут, в файле только актуальные данные.
-type Binds struct{}
+type Binds struct{ base }
 
 type bindRow struct {
 	Login string `db:"login"`
@@ -46,6 +46,7 @@ func (a *Binds) Render(db *sqlx.DB, cfg config.Config) (r []string, err error) {
 	}
 	sort.Strings(logins)
 	for _, l := range logins {
+		sort.Strings(ips[l])
 		r = append(r, l+";"+strings.Join(ips[l], ","))
 	}
 	return r, nil
@@ -56,5 +57,5 @@ func (a *Binds) GetFileName() string {
 }
 
 func (a *Binds) GetRemoteDir() string {
-	return ""
+	return remoteDir
 }

@@ -13,7 +13,7 @@ import (
 )
 
 // IPNets выгрузка статических IP адресов и подсетей абонентов ip_nets_v2 (объектная).
-type IPNets struct{}
+type IPNets struct{ base }
 
 type IPNetRow struct {
 	// ID точки подключения, зарезервировано на будущее - пустое поле.
@@ -43,10 +43,7 @@ type IPNetRow struct {
 
 func (a *IPNets) Render(db *sqlx.DB, cfg config.Config) (r []string, err error) {
 	var rows []IPNetRow
-	dta := cfg.InitDate.Format("2006-01-02")
-	if cfg.OnlyOneDay {
-		dta = time.Now().Format("2006-01-02")
-	}
+	dta := objectSince(cfg)
 	// тот же набор абонентов, что и в subscribers
 	err = db.Select(&rows, `select
 u.uid,
@@ -65,7 +62,8 @@ LEFT JOIN admin_actions aa1 on aa1.id = (select id from admin_actions
 LEFT JOIN admin_actions aa2 on aa2.id = (select id from admin_actions
 	where uid=u.uid order by id desc limit 1)
 LEFT JOIN users_pi pi ON pi.uid=u.uid
-LEFT JOIN dhcphosts_hosts dh ON dh.uid=u.uid
+LEFT JOIN dhcphosts_hosts dh ON dh.id = (select id from dhcphosts_hosts
+	where uid=u.uid order by id desc limit 1)
 WHERE dv.ip <> 0 AND aa2.datetime >= ?`, dta)
 	if err != nil {
 		return nil, err
@@ -135,9 +133,9 @@ func makeColonMac(s string) string {
 }
 
 func (a *IPNets) GetFileName() string {
-	return fmt.Sprintf("ip_nets_v2_%s.txt", time.Now().UTC().Format("02012006150405"))
+	return fmt.Sprintf("ip_nets_v2_%s.txt", a.fileStamp())
 }
 
 func (a *IPNets) GetRemoteDir() string {
-	return ""
+	return remoteDir
 }
